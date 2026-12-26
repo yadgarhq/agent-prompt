@@ -17,9 +17,9 @@ use super::*;
 /// The values below are SENTINELS: nothing in `upstream.rs` could produce
 /// either of them, so a test that sees one saw it travel from the lookup.
 const SENTINEL_CA: &str = "/etc/yadgar/aardvark-9f3c/bundle.pem";
-const SENTINEL_CLIENT_CERT: &str = "/etc/yadgar/aardvark-9f3c/skeleton-caller.pem";
-const SENTINEL_CLIENT_KEY: &str = "/etc/yadgar/aardvark-9f3c/skeleton-caller-key.pem";
-const SENTINEL_DOMAIN: &str = "skeleton-db.verified-as-this.invalid";
+const SENTINEL_CLIENT_CERT: &str = "/etc/yadgar/aardvark-9f3c/agent-prompt-caller.pem";
+const SENTINEL_CLIENT_KEY: &str = "/etc/yadgar/aardvark-9f3c/agent-prompt-caller-key.pem";
+const SENTINEL_DOMAIN: &str = "agent-prompt-db.verified-as-this.invalid";
 
 /// Any value inside dial's accepted range; these tests are about WHICH dial runs, not
 /// how long it would wait.
@@ -39,10 +39,10 @@ fn lookup<'a>(pairs: &'a [(&'static str, &'static str)]) -> impl Fn(&str) -> Opt
 /// value outside "1"/"0", naming the knob.
 #[test]
 fn absent_tls_enabled_is_refused() {
-    let error = UpstreamTls::from_lookup(SKELETON_DB, lookup(&[])).unwrap_err();
+    let error = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&[])).unwrap_err();
     assert!(matches!(
         error,
-        TlsConfigError::EnabledNotBoolean(SKELETON_DB, _)
+        TlsConfigError::EnabledNotBoolean(AGENT_PROMPT_DB, _)
     ));
     let message = error.to_string();
     // The refusal's own text is not interpolated into the assertion message
@@ -50,12 +50,12 @@ fn absent_tls_enabled_is_refused() {
     // already fails loudly enough naming what was expected, and `cargo
     // test`'s own failure output prints `error`/`message` in full regardless.
     assert!(
-        message.contains("SKELETON_DB_TLS_ENABLED"),
-        "the refusal must name the variable SKELETON_DB_TLS_ENABLED"
+        message.contains("AGENT_PROMPT_DB_TLS_ENABLED"),
+        "the refusal must name the variable AGENT_PROMPT_DB_TLS_ENABLED"
     );
     assert!(
-        message.contains("skeletonDb.tls.enabled"),
-        "the refusal must name the chart key skeletonDb.tls.enabled"
+        message.contains("agentPromptDb.tls.enabled"),
+        "the refusal must name the chart key agentPromptDb.tls.enabled"
     );
 }
 
@@ -64,10 +64,13 @@ fn absent_tls_enabled_is_refused() {
 /// renders `""`, which is what an operator is most likely to hit.
 #[test]
 fn an_empty_tls_enabled_is_refused_and_named_differently_from_absent() {
-    let empty = UpstreamTls::from_lookup(SKELETON_DB, lookup(&[("SKELETON_DB_TLS_ENABLED", "")]))
-        .unwrap_err()
-        .to_string();
-    let absent = UpstreamTls::from_lookup(SKELETON_DB, lookup(&[]))
+    let empty = UpstreamTls::from_lookup(
+        AGENT_PROMPT_DB,
+        lookup(&[("AGENT_PROMPT_DB_TLS_ENABLED", "")]),
+    )
+    .unwrap_err()
+    .to_string();
+    let absent = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&[]))
         .unwrap_err()
         .to_string();
     assert!(
@@ -83,11 +86,11 @@ fn an_empty_tls_enabled_is_refused_and_named_differently_from_absent() {
 #[test]
 fn a_ca_bundle_alone_with_the_flag_explicitly_off_does_not_enable_tls() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "0"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "0"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
     assert_eq!(
-        UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars)).unwrap(),
+        UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars)).unwrap(),
         None
     );
 }
@@ -99,13 +102,13 @@ fn a_ca_bundle_alone_with_the_flag_explicitly_off_does_not_enable_tls() {
 fn anything_but_zero_or_one_is_refused() {
     for value in ["false", "no", "true", "yes", "2", "", " "] {
         let vars = [
-            ("SKELETON_DB_TLS_ENABLED", value),
-            ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+            ("AGENT_PROMPT_DB_TLS_ENABLED", value),
+            ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
         ];
         assert!(
             matches!(
-                UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars)),
-                Err(TlsConfigError::EnabledNotBoolean(SKELETON_DB, _))
+                UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars)),
+                Err(TlsConfigError::EnabledNotBoolean(AGENT_PROMPT_DB, _))
             ),
             "{value:?} must be refused, not treated as off"
         );
@@ -118,20 +121,20 @@ fn anything_but_zero_or_one_is_refused() {
 #[test]
 fn asking_for_tls_without_a_ca_bundle_is_an_error() {
     for vars in [
-        vec![("SKELETON_DB_TLS_ENABLED", "1")],
+        vec![("AGENT_PROMPT_DB_TLS_ENABLED", "1")],
         vec![
-            ("SKELETON_DB_TLS_ENABLED", "1"),
-            ("SKELETON_DB_TLS_CA_FILE", ""),
+            ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+            ("AGENT_PROMPT_DB_TLS_CA_FILE", ""),
         ],
         vec![
-            ("SKELETON_DB_TLS_ENABLED", "1"),
-            ("SKELETON_DB_TLS_CA_FILE", "   "),
+            ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+            ("AGENT_PROMPT_DB_TLS_CA_FILE", "   "),
         ],
     ] {
         assert!(
             matches!(
-                UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars)),
-                Err(TlsConfigError::NoCaFile("SKELETON_DB"))
+                UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars)),
+                Err(TlsConfigError::NoCaFile("AGENT_PROMPT_DB"))
             ),
             "{vars:?} must be refused, not silently downgraded"
         );
@@ -143,11 +146,11 @@ fn asking_for_tls_without_a_ca_bundle_is_an_error() {
 #[test]
 fn the_bundle_and_the_domain_both_arrive() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
-        ("SKELETON_DB_TLS_DOMAIN", SENTINEL_DOMAIN),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_DOMAIN", SENTINEL_DOMAIN),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert_eq!(tls.ca_file(), Path::new(SENTINEL_CA));
@@ -159,10 +162,10 @@ fn the_bundle_and_the_domain_both_arrive() {
 #[test]
 fn the_domain_is_optional() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert_eq!(tls.domain(), None);
@@ -170,7 +173,7 @@ fn the_domain_is_optional() {
 
 /// A host that resolves to nothing, so the only thing either dial can
 /// report is WHICH dial it was.
-const UNRESOLVABLE: &str = "skeleton-db-no-such-host-4b7e02.invalid";
+const UNRESOLVABLE: &str = "agent-prompt-db-no-such-host-4b7e02.invalid";
 
 /// THE ARGUMENT IS NOT DECORATION. A `connect` that accepted `Some(tls)`
 /// and called `yadgar_dial::connect` anyway would pass every test above —
@@ -193,10 +196,10 @@ const UNRESOLVABLE: &str = "skeleton-db-no-such-host-4b7e02.invalid";
 #[tokio::test]
 async fn a_tls_dial_goes_through_connect_tls_and_not_through_connect() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .unwrap();
 
@@ -212,7 +215,7 @@ async fn a_tls_dial_goes_through_connect_tls_and_not_through_connect() {
 /// The other direction, so the case above cannot start passing because
 /// everything became TLS.
 ///
-/// **AN ABSENT `skeleton-db` IS NO LONGER A FAILED DIAL, and this case is
+/// **AN ABSENT `agent-prompt-db` IS NO LONGER A FAILED DIAL, and this case is
 /// where the pin move to `dial` v0.2.0 announced itself.** It asserted
 /// `BalanceError::Dns` and went RED on the bump. ADR-0532 made the boot dial
 /// lazy: a name with no Service behind it yet is seeded into the balancer
@@ -234,10 +237,10 @@ async fn a_tls_dial_goes_through_connect_tls_and_not_through_connect() {
 #[tokio::test]
 async fn a_cleartext_dial_reads_no_bundle() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .unwrap();
 
@@ -264,13 +267,13 @@ fn another_upstreams_variables_do_not_configure_this_one() {
         ("IAM_TLS_ENABLED", "1"),
         ("IAM_TLS_CA_FILE", SENTINEL_CA),
         ("TLS_ENABLED", "1"),
-        // `SKELETON_DB_TLS_ENABLED` stated explicitly, off — ADR-0845 leaves it
+        // `AGENT_PROMPT_DB_TLS_ENABLED` stated explicitly, off — ADR-0845 leaves it
         // no default to fall into, so proving isolation needs a value rather
         // than absence.
-        ("SKELETON_DB_TLS_ENABLED", "0"),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "0"),
     ];
     assert_eq!(
-        UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars)).unwrap(),
+        UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars)).unwrap(),
         None
     );
 }
@@ -280,10 +283,10 @@ fn another_upstreams_variables_do_not_configure_this_one() {
 #[test]
 fn no_client_certificate_is_the_default() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert_eq!(tls.client_certificate_file(), None);
@@ -297,12 +300,12 @@ fn no_client_certificate_is_the_default() {
 #[test]
 fn the_client_certificate_and_its_key_both_arrive() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
-        ("SKELETON_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
-        ("SKELETON_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert_eq!(
@@ -318,23 +321,23 @@ fn the_client_certificate_and_its_key_both_arrive() {
 #[test]
 fn half_a_client_identity_is_refused() {
     let cert_only = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
-        ("SKELETON_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
     ];
     assert!(matches!(
-        UpstreamTls::from_lookup(SKELETON_DB, lookup(&cert_only)),
-        Err(TlsConfigError::ClientCertificateWithoutKey(SKELETON_DB))
+        UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&cert_only)),
+        Err(TlsConfigError::ClientCertificateWithoutKey(AGENT_PROMPT_DB))
     ));
 
     let key_only = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
-        ("SKELETON_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
     ];
     assert!(matches!(
-        UpstreamTls::from_lookup(SKELETON_DB, lookup(&key_only)),
-        Err(TlsConfigError::ClientKeyWithoutCertificate(SKELETON_DB))
+        UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&key_only)),
+        Err(TlsConfigError::ClientKeyWithoutCertificate(AGENT_PROMPT_DB))
     ));
 }
 
@@ -345,12 +348,12 @@ fn half_a_client_identity_is_refused() {
 #[test]
 fn an_empty_client_path_is_the_same_as_an_unset_one() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
-        ("SKELETON_DB_TLS_CLIENT_CERT_FILE", "  "),
-        ("SKELETON_DB_TLS_CLIENT_KEY_FILE", ""),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_CERT_FILE", "  "),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_KEY_FILE", ""),
     ];
-    let tls = UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars))
+    let tls = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert_eq!(tls.client_certificate_file(), None);
@@ -363,12 +366,12 @@ fn an_empty_client_path_is_the_same_as_an_unset_one() {
 #[test]
 fn a_client_certificate_alone_does_not_enable_tls() {
     let vars = [
-        ("SKELETON_DB_TLS_ENABLED", "0"),
-        ("SKELETON_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
-        ("SKELETON_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "0"),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
     ];
     assert_eq!(
-        UpstreamTls::from_lookup(SKELETON_DB, lookup(&vars)).unwrap(),
+        UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&vars)).unwrap(),
         None
     );
 }
@@ -386,11 +389,11 @@ fn a_client_certificate_alone_does_not_enable_tls() {
 #[test]
 fn the_client_identity_reaches_tlsoptions_when_the_env_sets_it() {
     let base = [
-        ("SKELETON_DB_TLS_ENABLED", "1"),
-        ("SKELETON_DB_TLS_CA_FILE", SENTINEL_CA),
+        ("AGENT_PROMPT_DB_TLS_ENABLED", "1"),
+        ("AGENT_PROMPT_DB_TLS_CA_FILE", SENTINEL_CA),
     ];
 
-    let without = UpstreamTls::from_lookup(SKELETON_DB, lookup(&base))
+    let without = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&base))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert!(
@@ -401,10 +404,10 @@ fn the_client_identity_reaches_tlsoptions_when_the_env_sets_it() {
     let with_client = [
         base[0],
         base[1],
-        ("SKELETON_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
-        ("SKELETON_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_CERT_FILE", SENTINEL_CLIENT_CERT),
+        ("AGENT_PROMPT_DB_TLS_CLIENT_KEY_FILE", SENTINEL_CLIENT_KEY),
     ];
-    let with = UpstreamTls::from_lookup(SKELETON_DB, lookup(&with_client))
+    let with = UpstreamTls::from_lookup(AGENT_PROMPT_DB, lookup(&with_client))
         .unwrap()
         .expect("a flag and a bundle enable TLS");
     assert!(
@@ -440,11 +443,11 @@ fn the_client_identity_reaches_tlsoptions_when_the_env_sets_it() {
 /// scrape. It differs from `yadgar_rotation_watched_files_unreadable` for
 /// that reason, not by oversight.
 #[test]
-fn an_absent_skeleton_db_is_published_as_a_gauge() {
+fn an_absent_agent_prompt_db_is_published_as_a_gauge() {
     let (emitted, _channel) = dial_under_a_recorder(UNRESOLVABLE);
     assert!(
         gauge_for(&emitted, UNRESOLVABLE, 1.0),
-        "a skeleton-db that never resolved must be published as a gauge an \
+        "a agent-prompt-db that never resolved must be published as a gauge an \
          alert can read: {emitted:?}"
     );
 }
@@ -459,11 +462,11 @@ fn an_absent_skeleton_db_is_published_as_a_gauge() {
 /// and it is a property of the pin rather than of this repository — so it is
 /// asserted here, where the pin is.
 #[test]
-fn a_skeleton_db_that_resolves_publishes_the_same_gauge_at_zero() {
+fn a_agent_prompt_db_that_resolves_publishes_the_same_gauge_at_zero() {
     let (emitted, _channel) = dial_under_a_recorder(RESOLVABLE);
     assert!(
         gauge_for(&emitted, RESOLVABLE, 0.0),
-        "a resolvable skeleton-db must still publish the series, at zero: \
+        "a resolvable agent-prompt-db must still publish the series, at zero: \
          {emitted:?}"
     );
 }
@@ -539,11 +542,11 @@ fn gauge_for(emitted: &[Emitted], upstream: &str, want: f64) -> bool {
 fn assert_names_var_and_chart_key(error: &RequestTimeoutError) {
     let message = error.to_string();
     assert!(
-        message.contains("SKELETON_DB_REQUEST_TIMEOUT_SECONDS"),
+        message.contains("AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS"),
         "the refusal must name the variable; got: {message}"
     );
     assert!(
-        message.contains("skeletonDb.requestTimeoutSeconds"),
+        message.contains("agentPromptDb.requestTimeoutSeconds"),
         "the refusal must name the chart key; got: {message}"
     );
 }
@@ -561,7 +564,7 @@ fn an_unset_request_timeout_refuses_and_names_the_variable() {
 #[test]
 fn a_zero_request_timeout_refuses_and_names_the_variable() {
     let error =
-        request_timeout_from_lookup(lookup(&[("SKELETON_DB_REQUEST_TIMEOUT_SECONDS", "0")]))
+        request_timeout_from_lookup(lookup(&[("AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS", "0")]))
             .unwrap_err();
     assert!(
         matches!(error, RequestTimeoutError::OutOfRange { .. }),
@@ -573,7 +576,7 @@ fn a_zero_request_timeout_refuses_and_names_the_variable() {
 #[test]
 fn a_request_timeout_one_second_under_the_floor_refuses() {
     let error =
-        request_timeout_from_lookup(lookup(&[("SKELETON_DB_REQUEST_TIMEOUT_SECONDS", "13")]))
+        request_timeout_from_lookup(lookup(&[("AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS", "13")]))
             .unwrap_err();
     assert!(
         matches!(error, RequestTimeoutError::OutOfRange { .. }),
@@ -585,7 +588,7 @@ fn a_request_timeout_one_second_under_the_floor_refuses() {
 #[test]
 fn a_request_timeout_one_second_over_the_ceiling_refuses() {
     let error =
-        request_timeout_from_lookup(lookup(&[("SKELETON_DB_REQUEST_TIMEOUT_SECONDS", "60")]))
+        request_timeout_from_lookup(lookup(&[("AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS", "60")]))
             .unwrap_err();
     assert!(
         matches!(error, RequestTimeoutError::OutOfRange { .. }),
@@ -596,9 +599,11 @@ fn a_request_timeout_one_second_over_the_ceiling_refuses() {
 
 #[test]
 fn a_request_timeout_that_is_not_whole_seconds_refuses() {
-    let error =
-        request_timeout_from_lookup(lookup(&[("SKELETON_DB_REQUEST_TIMEOUT_SECONDS", "30s")]))
-            .unwrap_err();
+    let error = request_timeout_from_lookup(lookup(&[(
+        "AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS",
+        "30s",
+    )]))
+    .unwrap_err();
     assert!(
         matches!(error, RequestTimeoutError::NotSeconds { .. }),
         "{error:?}"
@@ -612,7 +617,7 @@ fn a_request_timeout_that_is_not_whole_seconds_refuses() {
 fn the_inclusive_bounds_and_the_chart_default_are_accepted_as_stated() {
     for seconds in ["14", "30", "59"] {
         let got = request_timeout_from_lookup(lookup(&[(
-            "SKELETON_DB_REQUEST_TIMEOUT_SECONDS",
+            "AGENT_PROMPT_DB_REQUEST_TIMEOUT_SECONDS",
             seconds,
         )]))
         .unwrap_or_else(|e| panic!("{seconds} must be accepted: {e}"));
