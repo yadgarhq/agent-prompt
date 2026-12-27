@@ -13,6 +13,7 @@ use super::{bounds, passthrough, tel_scope, AgentPrompt};
 use crate::pb::yadgar::agentprompt::v1 as db;
 use crate::pb::yadgar::agentpromptapi::v1 as api;
 use crate::pb::yadgar::agentpromptapi::v1::agent_prompt_service_server::AgentPromptService;
+use crate::prelude::level_word;
 
 /// The service name every record carries.
 const SERVICE: &str = "agent-prompt";
@@ -247,25 +248,38 @@ impl AgentPromptService for AgentPrompt {
     }
 
     /// The D67 record of a prelude (ADR-1681): this call's one record, kind
-    /// READ. The prompt name and level fields wait for AO6.
+    /// READ. Under AO6 (a) (#1237) it names the requested pattern in
+    /// `subject` on every exit, and on success the winner's level word in
+    /// `subject_level`. A failure names no level. `Call::run` takes the
+    /// `Call` by value, so this handler finishes the call itself, with the
+    /// same outcome `run` would give.
     async fn compose_prelude(
         &self,
         request: Request<api::ComposePreludeRequest>,
     ) -> Result<Response<api::ComposePreludeResponse>, Status> {
         let deadline = Deadline::of(&request);
         let req = request.into_inner();
-        let call = Call::start(
+        let mut call = Call::start(
             SERVICE,
             "ComposePrelude",
             Kind::Read,
             tel_scope(req.scope.as_ref()),
-        );
-        call.run(
-            self.compose(req, deadline),
-            |r| one(r, r.parts.len() as u32),
-            status_name,
         )
-        .await
-        .map(Response::new)
+        .subject(&req.pattern);
+        match self.compose(req, deadline).await {
+            Ok(r) => {
+                // The pattern is the last part (the proto's order: the
+                // contract, the disciplines, then the pattern).
+                if let Some(pattern) = r.parts.last() {
+                    call.subject_level(level_word(pattern.level));
+                }
+                call.finish(one(&r, r.parts.len() as u32));
+                Ok(Response::new(r))
+            }
+            Err(e) => {
+                call.fail(status_name(&e));
+                Err(e)
+            }
+        }
     }
 }

@@ -1,8 +1,9 @@
 //! The D67 record of ComposePrelude (plan, AP5 criterion 17; ADR-1681).
 //!
 //! One `CallRecord` per call, success or failure, with service `agent-prompt`,
-//! tool `ComposePrelude` and kind READ. The prompt name and level fields wait
-//! for AO6's telemetry stage, so this suite asserts no field for them.
+//! tool `ComposePrelude` and kind READ. Under AO6 (a) (#1237) every record
+//! names the requested pattern in `subject`. A success also carries the
+//! winner's level word in `subject_level`; a failure carries no level.
 //!
 //! `set_sink` is thread-scoped, so the handler is called directly on this
 //! test's current-thread runtime: its `Call` drops on this thread.
@@ -80,4 +81,16 @@ async fn each_compose_emits_exactly_one_read_record_with_its_outcome() {
     }
     assert_eq!(records[0]["outcome"], "OK");
     assert_eq!(records[1]["outcome"], "NOT_FOUND");
+
+    // The AP5 name-and-level criterion (#1237, AO6 (a), ADR-1681). The
+    // pattern is at `user` and the contract at `system`, so a level read from
+    // the wrong part fails here.
+    assert_eq!(records[0]["subject"], "p", "{}", records[0]);
+    assert_eq!(records[0]["subject_level"], "user", "{}", records[0]);
+    assert_eq!(records[1]["subject"], "absent", "{}", records[1]);
+    assert!(
+        records[1].get("subject_level").is_none(),
+        "a failure names no level: {}",
+        records[1]
+    );
 }
