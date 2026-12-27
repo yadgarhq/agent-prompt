@@ -1579,6 +1579,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonic-prost"
+version = "0.14.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b9b1c05c69c6c411668895468406dc13fe15785ca349e50d3817ccc24b21dbc"
+dependencies = [
+ "bytes",
+ "prost",
+ "tonic",
+]
+
+[[package]]
 name = "tonic-prost-build"
 version = "0.14.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1955,12 +1966,17 @@ dependencies = [
  "http",
  "metrics",
  "metrics-util",
+ "prost",
+ "prost-types",
  "rcgen",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tokio-stream",
  "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
  "tracing",
  "tracing-subscriber",
  "yadgar-dial",
@@ -2003,7 +2019,7 @@ dependencies = [
 [[package]]
 name = "yadgar-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.0#bcb98844340e076e14e3836e0e380f93ea427dd7"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.1#efbd132c538f540367f3609897919210812caa46"
 dependencies = [
  "metrics",
  "metrics-exporter-prometheus",

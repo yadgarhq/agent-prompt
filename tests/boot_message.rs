@@ -200,6 +200,21 @@ fn a_missing_or_out_of_range_request_timeout_names_the_variable_and_the_chart_ke
     }
 }
 
+/// AP5: the `agent-prompt-db` host and port have no compiled-in default, so
+/// either one unset refuses the boot, naming the variable (`env_required`).
+#[test]
+fn an_unset_db_host_or_port_names_the_variable() {
+    for var in ["AGENT_PROMPT_DB_HOST", "AGENT_PROMPT_DB_PORT"] {
+        let mut vars = cleartext_env();
+        vars.retain(|(k, _)| *k != var);
+        let line = refusal_without_mounts(&vars);
+        assert!(
+            line.contains(&format!("{var} is NOT SET")),
+            "{var}: the refusal must name the variable: {line}"
+        );
+    }
+}
+
 /// ADR-1006: the listener's four protocol limits have no compiled-in default
 /// (ADR-0569), so an absent one refuses the boot, naming the variable AND the
 /// `server.limits` chart value that renders it — through `main`, so a `main`
