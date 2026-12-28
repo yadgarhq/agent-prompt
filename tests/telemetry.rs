@@ -94,3 +94,34 @@ async fn each_compose_emits_exactly_one_read_record_with_its_outcome() {
         records[1]
     );
 }
+
+/// The winner's level is read from the pattern, not fixed. The pattern is at
+/// `team` and then at `org` (never `user`), with the contract at `system`, so
+/// a hard-coded level word fails here.
+#[tokio::test(flavor = "current_thread")]
+async fn the_record_names_the_level_of_the_winning_pattern() {
+    for (level, word) in [(Level::Team, "team"), (Level::Org, "org")] {
+        let (service, _) = wire(Script {
+            library: vec![
+                row(db::Kind::Pattern, "p", level, 1, "P", &[]),
+                row(db::Kind::Discipline, "contract", Level::System, 1, "C", &[]),
+            ],
+            ..Default::default()
+        })
+        .await;
+        let capture = Arc::new(Capture::default());
+        let guard = set_sink(capture.clone());
+
+        service
+            .compose_prelude(compose("p"))
+            .await
+            .expect("composed");
+        drop(guard);
+
+        let lines = capture.0.lock().unwrap().clone();
+        assert_eq!(lines.len(), 1, "one record: {lines:#?}");
+        let record: serde_json::Value = serde_json::from_str(&lines[0]).expect("a JSON record");
+        assert_eq!(record["subject"], "p", "{record}");
+        assert_eq!(record["subject_level"], word, "{record}");
+    }
+}
