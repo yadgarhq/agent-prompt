@@ -2019,7 +2019,7 @@ dependencies = [
 [[package]]
 name = "yadgar-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.1#efbd132c538f540367f3609897919210812caa46"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.2#3c6c2cc77cb3bd836b15f2ab5e9fbca84041e62f"
 dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
