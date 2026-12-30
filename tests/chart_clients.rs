@@ -11,9 +11,16 @@ fn read(relative: &str) -> String {
         .unwrap_or_else(|why| panic!("{} must be readable: {why}", path.display()))
 }
 
-/// The value of `clients:` inside the top-level `networkPolicy:` block.
+/// The value of `clients:` inside the top-level `networkPolicy:` block of
+/// the shipped defaults.
 fn clients() -> String {
-    let values = read("chart/values.yaml");
+    clients_in("chart/values.yaml")
+}
+
+/// The value of `clients:` inside the top-level `networkPolicy:` block of
+/// the values file at `relative`.
+fn clients_in(relative: &str) -> String {
+    let values = read(relative);
     let mut in_block = false;
     let mut found = Vec::new();
     for line in values.lines() {
@@ -43,6 +50,13 @@ fn clients() -> String {
 #[test]
 fn the_only_client_is_the_gateway() {
     assert_eq!(clients(), "[gateway]");
+}
+
+/// Seeds SD-AP3: the seeder calls `SyncAgentPrompts`, so the CI override
+/// names it beside the gateway. The shipped default above stays `[gateway]`.
+#[test]
+fn the_ci_override_names_the_seeder_beside_the_gateway() {
+    assert_eq!(clients_in("chart/ci/values.yaml"), "[gateway, seeder]");
 }
 
 #[test]

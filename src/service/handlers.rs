@@ -1,4 +1,4 @@
-//! The seven `AgentPromptService` handlers. Each runs under one telemetry
+//! The eight `AgentPromptService` handlers. Each runs under one telemetry
 //! `Call` (D67), so every call, success or failure, emits exactly one record.
 //! What they call is in the parent module and in `keyed`.
 
@@ -9,14 +9,41 @@ use yadgar_telemetry::grpc::status_name;
 use yadgar_telemetry::observe::{Call, Outcome};
 use yadgar_telemetry::pb::yadgar::telemetry::v1::Kind;
 
+use yadgar_lifecycle::serve_tls::caller_common_name;
+
 use super::{bounds, passthrough, tel_scope, AgentPrompt};
 use crate::pb::yadgar::agentprompt::v1 as db;
 use crate::pb::yadgar::agentpromptapi::v1 as api;
 use crate::pb::yadgar::agentpromptapi::v1::agent_prompt_service_server::AgentPromptService;
-use crate::prelude::level_word;
+use crate::pb::yadgar::common::v1 as common;
+use crate::prelude::{self, kind_word, level_word};
 
 /// The service name every record carries.
 const SERVICE: &str = "agent-prompt";
+
+/// The scope D67 records for a `SyncAgentPrompts` call, as `agent-prompt-db`
+/// records its own.
+///
+/// The `Call` starts before [`crate::caller::admit`] runs, so a refused call
+/// is recorded too. On a refused call every identity field of the `Scope` is
+/// a claim nobody verified, and a record carrying it would attribute the
+/// refusal to the principal the caller named. So a refused call records
+/// `request_id` only: D67's join key, which is not an identity claim.
+///
+/// ONE FUNCTION DECIDES BOTH: it calls `admit`, which `sync_as` refuses on.
+fn recorded_scope(
+    caller: Option<&str>,
+    scope: Option<&common::Scope>,
+) -> yadgar_telemetry::observe::Scope {
+    let claimed = tel_scope(scope);
+    if crate::caller::admit(caller, scope).is_ok() {
+        return claimed;
+    }
+    yadgar_telemetry::observe::Scope {
+        request_id: claimed.request_id,
+        ..Default::default()
+    }
+}
 
 /// The outcome of a call that answers one message.
 fn one<T: prost::Message + std::fmt::Debug>(r: &T, rows: u32) -> Outcome {
@@ -27,6 +54,56 @@ fn one<T: prost::Message + std::fmt::Debug>(r: &T, rows: u32) -> Outcome {
         class: Class::Envelope,
         rows,
         ..Default::default()
+    }
+}
+
+impl AgentPrompt {
+    /// The name claim under OR4 (c) (seeds SD-AP3; ADR-1618): a SYSTEM, ORG
+    /// or caller-TEAM row owns its kind and name, so a USER create of it is
+    /// `ALREADY_EXISTS` naming the governed row, and no create is sent.
+    ///
+    /// One resolve, as the caller: the store's ladder decides reach, so a
+    /// TEAM row of a team the caller is not in never answers here.
+    ///
+    /// **CLASSIFIED BY `origin`, NEVER BY `level`.** The winner claims the
+    /// name only when it is SYSTEM or GOVERNED. A STARTER row sits at
+    /// `LEVEL_SYSTEM` too and claims nothing: a create of its name is an
+    /// overlay. The caller's own USER row is left to the store's unique key.
+    /// Two of the caller's teams holding the name both claim it.
+    async fn check_claim(
+        &self,
+        deadline: Deadline,
+        scope: &Option<common::Scope>,
+        kind: db::Kind,
+        name: &str,
+    ) -> Result<(), Status> {
+        let resolutions = self
+            .resolve(deadline, scope, kind, vec![name.to_string()])
+            .await?;
+        let kind = kind_word(kind as i32);
+        match prelude::answer_for(&resolutions, name)? {
+            prelude::Resolved::Winner(w) => {
+                let held_by = match common::Origin::try_from(w.origin) {
+                    Ok(common::Origin::System) => "system",
+                    Ok(common::Origin::Governed) => level_word(w.level),
+                    _ => return Ok(()),
+                };
+                let urn = w.meta.as_ref().map_or("", |m| m.id.as_str());
+                Err(Status::already_exists(format!(
+                    "{kind} {name} is held by {urn}, a {held_by} prompt, and you may not \
+                     create your own under its name; copy it under a new name instead"
+                )))
+            }
+            prelude::Resolved::Ambiguous(mut teams) => {
+                teams.sort();
+                Err(Status::already_exists(format!(
+                    "{kind} {name} is held by teams {}, and you may not create your own \
+                     under its name; copy one under a new name instead",
+                    teams.join(", ")
+                )))
+            }
+            prelude::Resolved::Missing => Ok(()),
+        }
     }
 }
 
@@ -53,6 +130,8 @@ impl AgentPromptService for AgentPrompt {
                 bounds::check_purpose(&req.purpose)?;
                 bounds::check_content(&req.content)?;
                 bounds::check_composes(kind, &req.composes)?;
+                self.check_claim(deadline, &req.scope, kind, &req.name)
+                    .await?;
                 let request = db::CreateAgentPromptRequest {
                     idempotency: req.idempotency,
                     scope: req.scope,
@@ -241,6 +320,30 @@ impl AgentPromptService for AgentPrompt {
                 rows: 1,
                 ..Default::default()
             },
+            status_name,
+        )
+        .await
+        .map(Response::new)
+    }
+
+    async fn sync_agent_prompts(
+        &self,
+        request: Request<api::SyncAgentPromptsRequest>,
+    ) -> Result<Response<api::SyncAgentPromptsResponse>, Status> {
+        // READ BEFORE THE REQUEST IS CONSUMED: the peer chain lives on the
+        // request's extensions, and `into_inner` drops them.
+        let caller = caller_common_name(&request);
+        let deadline = Deadline::of(&request);
+        let req = request.into_inner();
+        let call = Call::start(
+            SERVICE,
+            "SyncAgentPrompts",
+            Kind::Write,
+            recorded_scope(caller.as_deref(), req.scope.as_ref()),
+        );
+        call.run(
+            async move { self.sync_as(caller.as_deref(), req, deadline).await },
+            |r| one(r, r.declared),
             status_name,
         )
         .await

@@ -37,6 +37,7 @@ pub struct Seen {
     pub versions: Vec<db::ListAgentPromptVersionsRequest>,
     pub get_version: Vec<db::GetAgentPromptVersionRequest>,
     pub lookup: Vec<db::LookupWriteRequest>,
+    pub sync: Vec<db::SyncAgentPromptsRequest>,
     /// The RPC name of every call, in arrival order.
     pub order: Vec<&'static str>,
 }
@@ -67,6 +68,7 @@ pub struct Script {
     pub versions: Option<Canned<db::ListAgentPromptVersionsResponse>>,
     pub get_version: Option<Canned<db::GetAgentPromptVersionResponse>>,
     pub lookup: Option<Canned<db::LookupWriteResponse>>,
+    pub sync: Option<Canned<db::SyncAgentPromptsResponse>>,
     /// Wait this long before answering any call.
     pub delay: Option<Duration>,
 }
@@ -216,6 +218,15 @@ impl AgentPromptDbService for DbStub {
         self.seen.lock().unwrap().lookup.push(request.into_inner());
         answer(&self.script.lookup)
     }
+
+    async fn sync_agent_prompts(
+        &self,
+        request: Request<db::SyncAgentPromptsRequest>,
+    ) -> Result<Response<db::SyncAgentPromptsResponse>, Status> {
+        self.arrive("SyncAgentPrompts").await;
+        self.seen.lock().unwrap().sync.push(request.into_inner());
+        answer(&self.script.sync)
+    }
 }
 
 /// Serve a `DbStub` on loopback and return its port and its record.
@@ -292,7 +303,10 @@ pub fn key(k: &str) -> Option<common::Idempotency> {
 }
 
 /// A stored row as `agent-prompt-db` returns it: id `yadgar:agent-prompt:<name>`,
-/// the SHA-256 of `content`, and its byte count.
+/// the SHA-256 of `content`, and its byte count. Its `origin` follows its
+/// level as a store would write it: USER for a USER row, SYSTEM for a SYSTEM
+/// row, GOVERNED for an ORG or TEAM row. A STARTER row also sits at
+/// `LEVEL_SYSTEM`; build one with [`starter`].
 pub fn row(
     kind: db::Kind,
     name: &str,
@@ -315,5 +329,40 @@ pub fn row(
         composes: composes.iter().map(|s| s.to_string()).collect(),
         content_bytes: content.len() as u32,
         content_sha256: Sha256::digest(content.as_bytes()).to_vec(),
+        origin: origin_of(level) as i32,
+        shadowed_by: common::Level::Unspecified as i32,
     }
+}
+
+/// The origin a store writes at `level` for a non-STARTER row.
+fn origin_of(level: common::Level) -> common::Origin {
+    match level {
+        common::Level::User => common::Origin::User,
+        common::Level::System => common::Origin::System,
+        common::Level::Org | common::Level::Team => common::Origin::Governed,
+        common::Level::Unspecified => common::Origin::Unspecified,
+    }
+}
+
+/// A STARTER row: `LEVEL_SYSTEM`, as the store keeps it, and `ORIGIN_STARTER`.
+/// Only the origin tells it from a SYSTEM row (ADR-1618, ADR-1623).
+pub fn starter(kind: db::Kind, name: &str, version: u64, content: &str) -> db::AgentPrompt {
+    db::AgentPrompt {
+        origin: common::Origin::Starter as i32,
+        ..row(kind, name, common::Level::System, version, content, &[])
+    }
+}
+
+/// The seeder's principal, U0 (ADR-1623), spelled as a literal here so the
+/// suites pin the string and not the constant they test.
+pub const U0: &str = "yadgar:user:01938a6e-2c00-7000-8000-000000000001";
+
+/// The scope of a caller whose user id is `user`.
+pub fn scope_of(user: &str) -> Option<common::Scope> {
+    Some(common::Scope {
+        user_id: user.into(),
+        project_id: "yadgar:project:p1".into(),
+        request_id: "r-1".into(),
+        ..Default::default()
+    })
 }

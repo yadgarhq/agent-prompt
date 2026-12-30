@@ -53,7 +53,8 @@ async fn create_passes_the_request_through_and_returns_the_store_s_meta() {
 
     assert_eq!(answer.meta, Some(meta));
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.calls(), 1, "exactly one store call: {:?}", seen.order);
+    // The name-claim resolve first (seeds SD-AP3, OR4 (c)), then the create.
+    assert_eq!(seen.order, vec!["ResolveAgentPrompts", "CreateAgentPrompt"]);
     let sent = &seen.create[0];
     assert_eq!(sent.kind, db::Kind::Pattern as i32);
     assert_eq!(sent.name, "x");

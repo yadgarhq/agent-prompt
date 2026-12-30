@@ -1,9 +1,10 @@
 //! `AgentPromptService`. Business rules here; storage over the `-db` API,
 //! never directly (D4).
 //!
-//! The files split as task's do: the seven trait methods are in `handlers`;
+//! The files split as task's do: the eight trait methods are in `handlers`;
 //! the keyed writes (edit and remove, ADR-1051) are in `keyed`; the request
-//! checks are in `bounds`; everything they call is here.
+//! checks are in `bounds`; the seeder's sync relay is in `sync`; everything
+//! they call is here.
 
 use tonic::Status;
 use yadgar_dial::Deadline;
@@ -17,6 +18,7 @@ use crate::prelude;
 mod bounds;
 mod handlers;
 mod keyed;
+mod sync;
 
 /// Copy the scope fields a record needs, before the request is consumed. An
 /// absent scope yields empty strings: telemetry must never be the thing that
