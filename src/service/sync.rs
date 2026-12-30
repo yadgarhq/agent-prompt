@@ -1,7 +1,7 @@
 //! `SyncAgentPrompts`: the caller check, then the relay (seeds SD-AP3).
 //!
 //! This tier adds no rule of its own to a sync. It admits the seeder as U0
-//! (ADR-1886), then hands the request to `agent-prompt-db` field for field and
+//! (ADR-1888), then hands the request to `agent-prompt-db` field for field and
 //! returns the store's answer whole. The store validates the declaration, runs
 //! the mass-removal guard and writes; it admits only this service's leaf.
 

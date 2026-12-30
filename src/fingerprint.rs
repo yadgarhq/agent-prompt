@@ -20,6 +20,9 @@ use sha2::{Digest, Sha256};
 
 use crate::pb::yadgar::agentpromptapi::v1 as api;
 
+/// The method path `CreateAgentPrompt` is served at.
+pub const CREATE_AGENT_PROMPT: &str =
+    "/yadgar.agentpromptapi.v1.AgentPromptService/CreateAgentPrompt";
 /// The method path `EditAgentPrompt` is served at.
 pub const EDIT_AGENT_PROMPT: &str = "/yadgar.agentpromptapi.v1.AgentPromptService/EditAgentPrompt";
 /// The method path `RemoveAgentPrompt` is served at.
@@ -67,4 +70,17 @@ pub fn edit_agent_prompt(req: &api::EditAgentPromptRequest) -> Vec<u8> {
 /// The caller fingerprint of a `RemoveAgentPrompt`.
 pub fn remove_agent_prompt(req: &api::RemoveAgentPromptRequest) -> Vec<u8> {
     digest(REMOVE_AGENT_PROMPT, &normalised_remove(req).encode_to_vec())
+}
+
+/// The caller fingerprint of a `CreateAgentPrompt`, which only the claim
+/// LOOKUP carries: the store requires 32 bytes on a lookup. A create claim
+/// stores none, so the lookup compares nothing: it tells "a claim exists",
+/// never "the same request".
+pub fn create_agent_prompt(req: &api::CreateAgentPromptRequest) -> Vec<u8> {
+    let normalised = api::CreateAgentPromptRequest {
+        scope: None,
+        idempotency: None,
+        ..req.clone()
+    };
+    digest(CREATE_AGENT_PROMPT, &normalised.encode_to_vec())
 }

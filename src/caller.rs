@@ -1,4 +1,4 @@
-//! Who may call `SyncAgentPrompts` (seeds SD-AP3, ADR-1886).
+//! Who may call `SyncAgentPrompts` (seeds SD-AP3, ADR-1888).
 //!
 //! mTLS proves "one of ours"; this proves "which one", and "as whom". The
 //! client certificate's common name must be the seeder's leaf, and the
@@ -11,7 +11,7 @@
 //! two tiers read a client leaf one way. Every other RPC here keeps
 //! `networkPolicy.clients` as its only admission rule.
 //!
-//! **U0 IS ADMITTED AS A CALLER SCOPE HERE, AND ONLY HERE** (ADR-1886). No
+//! **U0 IS ADMITTED AS A CALLER SCOPE HERE, AND ONLY HERE** (ADR-1888). No
 //! other RPC of this service special-cases it.
 
 use tonic::Status;
@@ -47,7 +47,7 @@ pub fn admit(caller: Option<&str>, scope: Option<&Scope>) -> Result<(), Status> 
         // The claimed user is not echoed: it is a claim nobody verified.
         return Err(Status::permission_denied(format!(
             "SyncAgentPrompts runs as the system user only: scope.user_id must be \
-             {SYSTEM_USER_ID} (ADR-1886)"
+             {SYSTEM_USER_ID} (ADR-1888)"
         )));
     }
     Ok(())

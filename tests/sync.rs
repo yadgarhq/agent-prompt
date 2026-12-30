@@ -1,5 +1,5 @@
 //! `SyncAgentPrompts`: the caller check and the relay (seeds SD-AP3,
-//! criteria 1 and 2; ADR-1886).
+//! criteria 1 and 2; ADR-1888).
 //!
 //! The admitted call and the refused leaf go over REAL mTLS (`support::tls`),
 //! because the handler reads the caller's name off the verified client leaf.
