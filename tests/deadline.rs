@@ -57,3 +57,39 @@ async fn a_two_second_deadline_ends_compose_within_three_and_sends_no_second_res
         "the second resolve call is never sent"
     );
 }
+
+/// Seeds SD-AP3 criterion 9 (ADR-1021): a relayed sync whose store answers
+/// after the caller's deadline minus 50 ms is `DEADLINE_EXCEEDED`, not
+/// `CANCELLED`. Over real mTLS, as the seeder calls it, with a real
+/// `grpc-timeout`.
+#[tokio::test]
+async fn a_relayed_sync_past_the_deadline_is_deadline_exceeded() {
+    use support::db_stub::{scope_of, U0};
+    use support::tls::tls_client;
+    use yadgar_agent_prompt::pb::yadgar::common::v1::Origin;
+
+    let (mut client, seen, _pem) = tls_client(
+        Script {
+            delay: Some(Duration::from_secs(5)),
+            ..Default::default()
+        },
+        "seeder-caller",
+    )
+    .await;
+    let mut request = Request::new(api::SyncAgentPromptsRequest {
+        scope: scope_of(U0),
+        origin: Origin::System as i32,
+        allow_mass_removal: true,
+        ..Default::default()
+    });
+    request.set_timeout(Duration::from_secs(2));
+
+    let started = Instant::now();
+    let refused = tokio::time::timeout(Duration::from_secs(10), client.sync_agent_prompts(request))
+        .await
+        .expect("the call must end; the test's own bound is 10 s")
+        .expect_err("the store answers after the deadline");
+    assert_eq!(refused.code(), Code::DeadlineExceeded, "{refused:?}");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(seen.lock().unwrap().order, vec!["SyncAgentPrompts"]);
+}

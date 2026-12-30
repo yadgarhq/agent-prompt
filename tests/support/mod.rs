@@ -33,6 +33,9 @@
 /// The scripted `AgentPromptDbService` the handler suites call (AP5).
 pub mod db_stub;
 
+/// `agent-prompt` over real mTLS, for the caller check (seeds SD-AP3).
+pub mod tls;
+
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};

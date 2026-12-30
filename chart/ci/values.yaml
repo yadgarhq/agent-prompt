@@ -34,3 +34,10 @@ tls:
 agentPromptDb:
   tls:
     enabled: true
+#
+# networkPolicy.clients (seeds SD-AP3): the seeder calls `SyncAgentPrompts`,
+# so the offline render names it beside the gateway. The shipped default in
+# `chart/values.yaml` stays `[gateway]`; the parent chart states the deployed
+# list. `networkPolicy.enabled` stays at its default here.
+networkPolicy:
+  clients: [gateway, seeder]

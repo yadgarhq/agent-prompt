@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod caller;
 pub mod fingerprint;
 pub mod prelude;
 pub mod rotate;
