@@ -18,7 +18,7 @@ use tonic::{Code, Request};
 use yadgar_agent_prompt::pb::yadgar::agentprompt::v1 as db;
 use yadgar_agent_prompt::pb::yadgar::agentpromptapi::v1 as api;
 use yadgar_agent_prompt::pb::yadgar::agentpromptapi::v1::agent_prompt_service_server::AgentPromptService;
-use yadgar_agent_prompt::pb::yadgar::common::v1::Level;
+use yadgar_agent_prompt::pb::yadgar::common::v1::{Level, Origin};
 
 const U1: &str = "yadgar:user:u1";
 const U2: &str = "yadgar:user:u2";
@@ -68,11 +68,54 @@ async fn a_governed_or_system_name_refuses_the_create_naming_the_urn() {
     }
 }
 
-/// Criterion 7, u2 (a member of no team): SYSTEM and ORG still refuse; the
-/// TEAM row is out of u2's reach, so the store resolves nothing and the
-/// create is admitted.
+/// The refusal names the holder's level in words: `system` for a SYSTEM row,
+/// the row's level for a GOVERNED one.
 #[tokio::test]
-async fn for_u2_only_the_team_case_is_admitted() {
+async fn the_refusal_says_what_kind_of_prompt_holds_the_name() {
+    for (level, held_by) in [
+        (Level::System, "system"),
+        (Level::Org, "org"),
+        (Level::Team, "team"),
+    ] {
+        let governed = row(db::Kind::Pattern, "review", level, 1, "G", &[]);
+        let urn = governed.meta.as_ref().unwrap().id.clone();
+        let (got, _) = try_create(U1, vec![governed]).await;
+        assert_eq!(
+            got.expect_err("claimed").message(),
+            format!(
+                "PATTERN review is held by {urn}, a {held_by} prompt, and you may not create \
+                 your own under its name; copy it under a new name instead"
+            )
+        );
+    }
+}
+
+/// A row whose origin this build cannot classify is a store fault: INTERNAL,
+/// whatever its level, and nothing is created. As block answers it.
+#[tokio::test]
+async fn an_unknown_or_unspecified_origin_is_internal() {
+    for level in [Level::System, Level::User] {
+        for origin in [Origin::Unspecified as i32, 99] {
+            let mut odd = row(db::Kind::Pattern, "review", level, 1, "G", &[]);
+            odd.origin = origin;
+            let urn = odd.meta.as_ref().unwrap().id.clone();
+            let (got, creates) = try_create(U1, vec![odd]).await;
+            let err = got.expect_err("unclassifiable");
+            assert_eq!(err.code(), Code::Internal, "{level:?}/{origin}: {err:?}");
+            assert!(err.message().contains(&urn), "{}", err.message());
+            assert!(err.message().contains(&format!("origin {origin}")));
+            assert_eq!(creates, 0, "{level:?}/{origin}: nothing reaches the -db");
+        }
+    }
+}
+
+/// Criterion 7, u2 (a member of no team): SYSTEM and ORG still refuse. The
+/// stub does not model team reach: it answers what the script holds. THE
+/// STORE'S LADDER decides that a TEAM row never resolves for u2, so this test
+/// scripts a resolve that omits it and proves only that this tier then admits
+/// the create. Reach itself is `agent-prompt-db`'s suite.
+#[tokio::test]
+async fn a_resolve_that_omits_the_team_row_admits_the_create() {
     for level in [Level::System, Level::Org] {
         let governed = row(db::Kind::Pattern, "review", level, 1, "G", &[]);
         let (got, creates) = try_create(U2, vec![governed]).await;
@@ -102,27 +145,32 @@ async fn the_caller_s_own_row_is_left_to_the_store() {
     assert_eq!(creates, 1);
 }
 
-/// Two of the caller's teams hold the name: both claim it, so the create is
-/// refused naming both team ids, and nothing reaches the store.
+/// Two of the caller's teams hold the name. THIS TIER DOES NOT REFUSE IT: the
+/// resolved set lists the name as ambiguous with no URN, and
+/// `agent-prompt-db`'s create refuses `ALREADY_EXISTS` naming a TEAM URN. So
+/// the create is sent on, and the store's refusal reaches the caller whole.
 #[tokio::test]
-async fn a_name_two_of_the_caller_s_teams_hold_refuses_the_create() {
+async fn a_name_two_of_the_caller_s_teams_hold_is_left_to_the_store() {
+    let team = "yadgar:agent-prompt:team-review";
+    let refusal =
+        format!("PATTERN \"review\" already exists: a governed row in reach holds it ({team})");
     let (service, seen) = wire(Script {
         ambiguous: vec![(
             db::Kind::Pattern,
             "review".into(),
             vec!["yadgar:team:frontend".into(), "yadgar:team:backend".into()],
         )],
+        create: Some(Err((Code::AlreadyExists, refusal.clone()))),
         ..Default::default()
     })
     .await;
     let err = service
         .create_agent_prompt(Request::new(create(U1, db::Kind::Pattern, "review")))
         .await
-        .expect_err("claimed by two teams");
+        .expect_err("the store refuses");
     assert_eq!(err.code(), Code::AlreadyExists);
-    assert!(err.message().contains("yadgar:team:backend"));
-    assert!(err.message().contains("yadgar:team:frontend"));
-    assert_eq!(seen.lock().unwrap().create.len(), 0);
+    assert_eq!(err.message(), refusal, "the store's text names a TEAM URN");
+    assert_eq!(seen.lock().unwrap().create.len(), 1, "the create was sent");
 }
 
 /// The claim is per kind: the resolve asks for the kind being created, and a

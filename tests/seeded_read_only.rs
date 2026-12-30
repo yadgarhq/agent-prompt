@@ -145,3 +145,34 @@ async fn a_user_row_is_edited_and_removed() {
     assert_eq!(seen.lock().unwrap().update.len(), 1);
     assert_eq!(seen2.lock().unwrap().delete.len(), 1);
 }
+
+/// An origin this build cannot classify is a store fault, never a pass: the
+/// `-db` stores one on every row and never answers ORIGIN_UNSPECIFIED. Both
+/// an unset and an unknown origin are INTERNAL, and nothing is written.
+#[tokio::test]
+async fn an_unset_or_unknown_origin_is_internal_and_writes_nothing() {
+    for origin in [Origin::Unspecified as i32, 99] {
+        let mut odd = row(db::Kind::Pattern, "review", Level::User, 1, "U", &[]);
+        odd.origin = origin;
+        let id = id_of(&odd);
+        let (service, seen) = wire(holding(odd.clone())).await;
+        let err = service
+            .edit_agent_prompt(Request::new(edit(&id)))
+            .await
+            .expect_err("refused");
+        assert_eq!(err.code(), Code::Internal, "{origin}: {err:?}");
+        assert!(err.message().contains(&id), "{}", err.message());
+        assert!(err.message().contains(&format!("origin {origin}")));
+        assert!(err.message().contains("edit"), "{}", err.message());
+        assert_eq!(seen.lock().unwrap().writes(), 0);
+
+        let (service, seen) = wire(holding(odd)).await;
+        let err = service
+            .remove_agent_prompt(Request::new(remove(&id)))
+            .await
+            .expect_err("refused");
+        assert_eq!(err.code(), Code::Internal, "{origin}: {err:?}");
+        assert!(err.message().contains("remove"), "{}", err.message());
+        assert_eq!(seen.lock().unwrap().writes(), 0);
+    }
+}

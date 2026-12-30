@@ -103,3 +103,27 @@ fn the_remove_fingerprint_is_the_known_answer() {
         REMOVE_KNOWN
     );
 }
+
+/// The create lookup's fingerprint is 32 bytes and ignores `scope` and
+/// `idempotency`, as the edit and remove ones do.
+#[test]
+fn a_create_fingerprint_is_32_bytes_over_the_payload_only() {
+    use yadgar_agent_prompt::pb::yadgar::agentpromptapi::v1::CreateAgentPromptRequest;
+    let a = CreateAgentPromptRequest {
+        name: "review".into(),
+        content: "c".into(),
+        ..Default::default()
+    };
+    let mut b = a.clone();
+    b.idempotency = Some(Default::default());
+    assert_eq!(fingerprint::create_agent_prompt(&a).len(), 32);
+    assert_eq!(
+        fingerprint::create_agent_prompt(&a),
+        fingerprint::create_agent_prompt(&b)
+    );
+    b.content = "d".into();
+    assert_ne!(
+        fingerprint::create_agent_prompt(&a),
+        fingerprint::create_agent_prompt(&b)
+    );
+}

@@ -11,7 +11,7 @@ use yadgar_telemetry::pb::yadgar::telemetry::v1::Kind;
 
 use yadgar_lifecycle::serve_tls::caller_common_name;
 
-use super::{bounds, passthrough, tel_scope, AgentPrompt};
+use super::{passthrough, tel_scope, AgentPrompt};
 use crate::pb::yadgar::agentprompt::v1 as db;
 use crate::pb::yadgar::agentpromptapi::v1 as api;
 use crate::pb::yadgar::agentpromptapi::v1::agent_prompt_service_server::AgentPromptService;
@@ -68,9 +68,20 @@ impl AgentPrompt {
     /// **CLASSIFIED BY `origin`, NEVER BY `level`.** The winner claims the
     /// name only when it is SYSTEM or GOVERNED. A STARTER row sits at
     /// `LEVEL_SYSTEM` too and claims nothing: a create of its name is an
-    /// overlay. The caller's own USER row is left to the store's unique key.
-    /// Two of the caller's teams holding the name both claim it.
-    async fn check_claim(
+    /// overlay.
+    ///
+    /// **WHAT THIS DOES NOT DECIDE IS LEFT TO THE STORE.** The caller's own
+    /// USER row of the name, and a name two of the caller's teams hold (the
+    /// resolve lists it as ambiguous, with no URN), go on to
+    /// `agent-prompt-db`'s create. Its transaction refuses both
+    /// `ALREADY_EXISTS` naming a URN (a TEAM row's, for two teams), and
+    /// `passthrough` keeps that text. So does a governed row that lands after
+    /// this read.
+    ///
+    /// **AN UNSET OR UNKNOWN ORIGIN IS NOT ADMITTED.** The store stores an
+    /// origin on every row, so a winner without a known one is INTERNAL and
+    /// no create is sent (as `block` answers it).
+    pub(super) async fn check_claim(
         &self,
         deadline: Deadline,
         scope: &Option<common::Scope>,
@@ -83,25 +94,25 @@ impl AgentPrompt {
         let kind = kind_word(kind as i32);
         match prelude::answer_for(&resolutions, name)? {
             prelude::Resolved::Winner(w) => {
+                let urn = w.meta.as_ref().map_or("", |m| m.id.as_str());
                 let held_by = match common::Origin::try_from(w.origin) {
                     Ok(common::Origin::System) => "system",
                     Ok(common::Origin::Governed) => level_word(w.level),
-                    _ => return Ok(()),
+                    Ok(common::Origin::User | common::Origin::Starter) => return Ok(()),
+                    Ok(common::Origin::Unspecified) | Err(_) => {
+                        return Err(super::keyed::unknown_origin(
+                            "create of its name",
+                            urn,
+                            w.origin,
+                        ))
+                    }
                 };
-                let urn = w.meta.as_ref().map_or("", |m| m.id.as_str());
                 Err(Status::already_exists(format!(
                     "{kind} {name} is held by {urn}, a {held_by} prompt, and you may not \
                      create your own under its name; copy it under a new name instead"
                 )))
             }
-            prelude::Resolved::Ambiguous(mut teams) => {
-                teams.sort();
-                Err(Status::already_exists(format!(
-                    "{kind} {name} is held by teams {}, and you may not create your own \
-                     under its name; copy one under a new name instead",
-                    teams.join(", ")
-                )))
-            }
+            prelude::Resolved::Ambiguous(_) => Ok(()),
             prelude::Resolved::Missing => Ok(()),
         }
     }
@@ -122,35 +133,7 @@ impl AgentPromptService for AgentPrompt {
             tel_scope(req.scope.as_ref()),
         );
         call.run(
-            async move {
-                // Every bound before any upstream call (plan, "Fields").
-                bounds::check_key(&req.idempotency)?;
-                let kind = bounds::check_kind(req.kind)?;
-                bounds::check_name("name", &req.name)?;
-                bounds::check_purpose(&req.purpose)?;
-                bounds::check_content(&req.content)?;
-                bounds::check_composes(kind, &req.composes)?;
-                self.check_claim(deadline, &req.scope, kind, &req.name)
-                    .await?;
-                let request = db::CreateAgentPromptRequest {
-                    idempotency: req.idempotency,
-                    scope: req.scope,
-                    kind: req.kind,
-                    name: req.name,
-                    purpose: req.purpose,
-                    content: req.content,
-                    composes: req.composes,
-                };
-                let created = deadline
-                    .call(self.ceiling, tonic::Request::new(request), |r| {
-                        let mut db = self.db.clone();
-                        async move { db.create_agent_prompt(r).await }
-                    })
-                    .await
-                    .map_err(|e| passthrough(e, "create"))?
-                    .into_inner();
-                Ok(api::CreateAgentPromptResponse { meta: created.meta })
-            },
+            async move { self.create(req, deadline).await },
             |r| one(r, 1),
             status_name,
         )

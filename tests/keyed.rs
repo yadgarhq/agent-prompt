@@ -290,3 +290,132 @@ async fn a_hit_in_the_wrong_arm_is_internal() {
     assert_eq!(refused.code(), Code::Internal);
     assert_eq!(seen.lock().unwrap().order, vec!["LookupWrite"]);
 }
+
+fn create_request() -> api::CreateAgentPromptRequest {
+    api::CreateAgentPromptRequest {
+        idempotency: key("k1"),
+        scope: scope(),
+        kind: db::Kind::Pattern as i32,
+        name: "review".into(),
+        purpose: "mine".into(),
+        content: "my version".into(),
+        composes: Vec::new(),
+    }
+}
+
+fn recorded_create() -> db::LookupWriteResponse {
+    db::LookupWriteResponse {
+        outcome: Some(db::lookup_write_response::Outcome::Create(
+            db::CreateAgentPromptResponse {
+                meta: Some(common::Meta {
+                    id: ID.into(),
+                    version: 1,
+                    ..Default::default()
+                }),
+            },
+        )),
+    }
+}
+
+fn org_review() -> Vec<db::AgentPrompt> {
+    vec![row(db::Kind::Pattern, "review", Level::Org, 1, "G", &[])]
+}
+
+/// D9 on create, name now claimed (a governed sync landed after the first
+/// attempt): a lookup HIT forwards the create to the store, whose claim
+/// replays an identical payload. THE REPLAY COMES FROM THE STORE, never from
+/// the lookup: a create claim stores no caller fingerprint, so the lookup
+/// would replay a DIFFERENT payload under the same key too.
+#[tokio::test]
+async fn a_recorded_create_on_a_claimed_name_is_replayed_by_the_store() {
+    let recorded = common::Meta {
+        id: ID.into(),
+        version: 1,
+        ..Default::default()
+    };
+    let (service, seen) = wire(Script {
+        library: org_review(),
+        lookup: Some(Ok(recorded_create())),
+        create: Some(Ok(db::CreateAgentPromptResponse {
+            meta: Some(common::Meta {
+                version: 7,
+                ..recorded
+            }),
+        })),
+        ..Default::default()
+    })
+    .await;
+    let answer = service
+        .create_agent_prompt(Request::new(create_request()))
+        .await
+        .expect("replayed")
+        .into_inner();
+    assert_eq!(answer.meta.unwrap().version, 7, "the store's answer");
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.order,
+        vec!["ResolveAgentPrompts", "LookupWrite", "CreateAgentPrompt"]
+    );
+    assert_eq!(seen.lookup[0].rpc, db::WriteRpc::CreateAgentPrompt as i32);
+    assert_eq!(seen.lookup[0].idempotency, key("k1"));
+    assert_eq!(seen.lookup[0].caller_fingerprint.len(), 32);
+}
+
+/// Same key, a DIFFERENT payload, name claimed: the lookup hits, the create
+/// is forwarded, and the store's refusal reaches the caller.
+#[tokio::test]
+async fn a_same_key_different_payload_reaches_the_store_which_refuses_it() {
+    let (service, seen) = wire(Script {
+        library: org_review(),
+        lookup: Some(Ok(recorded_create())),
+        create: Some(Err((Code::InvalidArgument, "different request".into()))),
+        ..Default::default()
+    })
+    .await;
+    let refused = service
+        .create_agent_prompt(Request::new(create_request()))
+        .await
+        .expect_err("different request");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(seen.lock().unwrap().create.len(), 1, "the store decided");
+}
+
+/// A fresh create on a claimed name: the lookup misses, the create is refused
+/// ALREADY_EXISTS, and no create reaches the store.
+#[tokio::test]
+async fn a_fresh_create_on_a_claimed_name_is_refused_without_a_store_create() {
+    let (service, seen) = wire(Script {
+        library: org_review(),
+        ..Default::default()
+    })
+    .await;
+    let refused = service
+        .create_agent_prompt(Request::new(create_request()))
+        .await
+        .expect_err("claimed");
+    assert_eq!(refused.code(), Code::AlreadyExists);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.order, vec!["ResolveAgentPrompts", "LookupWrite"]);
+    assert_eq!(seen.create.len(), 0);
+}
+
+/// A hit in the wrong arm is a store fault, never a second write.
+#[tokio::test]
+async fn a_create_hit_in_the_wrong_arm_is_internal() {
+    let (service, seen) = wire(Script {
+        library: org_review(),
+        lookup: Some(Ok(db::LookupWriteResponse {
+            outcome: Some(db::lookup_write_response::Outcome::Delete(
+                db::DeleteAgentPromptResponse {},
+            )),
+        })),
+        ..Default::default()
+    })
+    .await;
+    let refused = service
+        .create_agent_prompt(Request::new(create_request()))
+        .await
+        .expect_err("wrong arm");
+    assert_eq!(refused.code(), Code::Internal);
+    assert_eq!(seen.lock().unwrap().create.len(), 0);
+}
